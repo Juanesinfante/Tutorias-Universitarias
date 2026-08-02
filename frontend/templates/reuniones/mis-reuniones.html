@@ -97,7 +97,7 @@
                     <tr>
                         <th>Fecha</th>
                         <th>Hora</th>
-                        <th>{{ 'Estudiante' if session.get('rol','')|lower == 'tutor' else 'Tutor' }}</th>
+                        <th>Contraparte</th>
                         <th>Servicio</th>
                         <th class="text-center">Acciones</th>
                     </tr>
@@ -107,8 +107,18 @@
                     <tr>
                         <td class="fw-bold"><i class="fa-solid fa-calendar me-1 text-muted"></i> {{ r.fecha }}</td>
                         <td><i class="fa-solid fa-clock me-1 text-muted"></i> {{ r.hora_inicio }}</td>
-                        <td class="fw-semibold">{{ r.estudiante_nombre if session.get('rol','')|lower == 'tutor' else r.tutor_nombre }}</td>
+                        
+                        <!-- Columna dinámica de la contraparte -->
+                        <td class="fw-semibold">
+                            {% if session.get('id_usuario') == r.id_tutor %}
+                                <span class="text-muted small d-block">Estudiante:</span> {{ r.estudiante_nombre }}
+                            {% else %}
+                                <span class="text-muted small d-block">Tutor:</span> {{ r.tutor_nombre }}
+                            {% endif %}
+                        </td>
+
                         <td><span class="badge bg-light text-dark border px-2 py-1">{{ r.servicio_nombre }}</span></td>
+                        
                         <td class="text-center">
                             <div class="d-flex justify-content-center gap-2">
                                 <form method="POST" action="{{ url_for('reuniones.cancelar', id_reunion=r.id_reunion) }}" class="d-inline">
@@ -116,7 +126,9 @@
                                         <i class="fa-solid fa-xmark me-1"></i> Cancelar
                                     </button>
                                 </form>
-                                {% if session.get('rol','')|lower == 'tutor' %}
+                                
+                                <!-- Solo el tutor de esta clase puede finalizarla -->
+                                {% if session.get('id_usuario') == r.id_tutor %}
                                 <form method="POST" action="{{ url_for('reuniones.finalizar', id_reunion=r.id_reunion) }}" class="d-inline">
                                     <button class="btn btn-sm btn-outline-success rounded-pill px-3 fw-semibold">
                                         <i class="fa-solid fa-check me-1"></i> Finalizar
@@ -150,16 +162,27 @@
                 <thead>
                     <tr>
                         <th>Fecha</th>
+                        <th>Contraparte</th>
                         <th>Servicio</th>
                         <th>Estado</th>
                         <th>Tokens</th>
-                        {% if session.get('rol','')|lower != 'tutor' %}<th class="text-center">Calificar / Reseña</th>{% endif %}
+                        <th class="text-center">Calificar / Reseña</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for r in reuniones %}
                     <tr>
                         <td class="fw-semibold text-muted">{{ r.fecha }}</td>
+                        
+                        <!-- Columna dinámica de la contraparte en historial -->
+                        <td class="fw-semibold">
+                            {% if session.get('id_usuario') == r.id_tutor %}
+                                <span class="text-muted small d-block">Estudiante:</span> {{ r.estudiante_nombre }}
+                            {% else %}
+                                <span class="text-muted small d-block">Tutor:</span> {{ r.tutor_nombre }}
+                            {% endif %}
+                        </td>
+
                         <td class="fw-bold text-dark">{{ r.servicio_nombre }}</td>
                         <td>
                             <span class="badge rounded-pill px-3 py-2 {{ 'bg-success bg-opacity-10 text-success border border-success border-opacity-25' if r.estado == 'Finalizada' else ('bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25' if r.estado == 'Cancelada' else 'bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25') }}">
@@ -169,22 +192,26 @@
                         <td>
                             <span class="text-warning fw-bold"><i class="fa-solid fa-coins me-1"></i> {{ r.tokens_cobrados }}</span>
                         </td>
-                        {% if session.get('rol','')|lower != 'tutor' %}
+                        
                         <td class="text-center">
-                            {% if r.estado == 'Finalizada' %}
-                            <form method="POST" action="{{ url_for('reuniones.resenar', id_reunion=r.id_reunion) }}" class="d-inline-flex justify-content-center align-items-center gap-1">
-                                <input type="number" name="calificacion" min="1" max="5" class="form-control form-control-sm text-center rounded-pill bg-white shadow-sm" style="width: 70px;" placeholder="1-5" required title="Calificación de 1 a 5">
-                                <button class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold">Enviar</button>
-                            </form>
+                            <!-- Solo se muestra para calificar si el usuario fue el estudiante de la sesión -->
+                            {% if session.get('id_usuario') == r.id_estudiante %}
+                                {% if r.estado == 'Finalizada' %}
+                                <form method="POST" action="{{ url_for('reuniones.resenar', id_reunion=r.id_reunion) }}" class="d-inline-flex justify-content-center align-items-center gap-1">
+                                    <input type="number" name="calificacion" min="1" max="5" class="form-control form-control-sm text-center rounded-pill bg-white shadow-sm" style="width: 70px;" placeholder="1-5" required title="Calificación de 1 a 5">
+                                    <button class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold">Enviar</button>
+                                </form>
+                                {% else %}
+                                <span class="text-muted small">—</span>
+                                {% endif %}
                             {% else %}
-                            <span class="text-muted small">—</span>
+                                <span class="text-muted small fst-italic">Eres el tutor</span>
                             {% endif %}
                         </td>
-                        {% endif %}
                     </tr>
                     {% else %}
                     <tr>
-                        <td colspan="5" class="text-center py-5 text-muted">
+                        <td colspan="6" class="text-center py-5 text-muted">
                             <i class="fa-solid fa-folder-open fa-2x mb-2 opacity-50 d-block"></i>
                             Sin historial de reuniones todavía.
                         </td>

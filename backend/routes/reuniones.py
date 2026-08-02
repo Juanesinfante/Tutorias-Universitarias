@@ -1,18 +1,16 @@
 import mysql.connector
-from datetime import date
+from datetime import date, datetime
 
 from flask import Blueprint, render_template, request, redirect, url_for, session, flash
 
-from backend.db.connection import get_db, close_db
+from backend.db.connection import get_db, close_db, fetch_all
 from backend.db.queries import (
-    obtener_reuniones_estudiante,
-    obtener_reuniones_tutor,
     obtener_reunion_por_id,
     cancelar_reunion,
     finalizar_reunion,
     crear_resena,
     obtener_servicio_por_id,
-    agendar_reunion,                 
+    agendar_reunion,                    
     obtener_ultima_reunion_id,       
     actualizar_tema_reunion,
 )
@@ -33,16 +31,34 @@ def mis_reuniones():
         return redirect(url_for("auth.login"))
 
     id_usuario = session["id_usuario"]
-    rol = session.get("rol", "")
 
     conn = get_db()
     try:
-        if rol.lower() == "tutor":
-            reuniones = obtener_reuniones_tutor(conn, id_usuario)
-            pendientes = obtener_reuniones_tutor(conn, id_usuario, solo_pendientes=True)
-        else:
-            reuniones = obtener_reuniones_estudiante(conn, id_usuario)
-            pendientes = obtener_reuniones_estudiante(conn, id_usuario, solo_pendientes=True)
+        # Traemos TODO el historial donde el usuario participe como tutor O como estudiante
+        reuniones = fetch_all(conn, """
+            SELECT r.*, s.nombre AS servicio_nombre, 
+                   u.nombre AS estudiante_nombre, 
+                   t.nombre AS tutor_nombre 
+            FROM reunion r
+            JOIN servicio s ON r.id_servicio = s.id_servicio
+            JOIN usuario u ON r.id_estudiante = u.id_usuario
+            JOIN usuario t ON r.id_tutor = t.id_usuario
+            WHERE r.id_tutor = %s OR r.id_estudiante = %s
+            ORDER BY r.fecha DESC
+        """, (id_usuario, id_usuario))
+        
+        # Traemos las pendientes (estado 'Agendada') donde participe como tutor O como estudiante
+        pendientes = fetch_all(conn, """
+            SELECT r.*, s.nombre AS servicio_nombre, 
+                   u.nombre AS estudiante_nombre, 
+                   t.nombre AS tutor_nombre 
+            FROM reunion r
+            JOIN servicio s ON r.id_servicio = s.id_servicio
+            JOIN usuario u ON r.id_estudiante = u.id_usuario
+            JOIN usuario t ON r.id_tutor = t.id_usuario
+            WHERE (r.id_tutor = %s OR r.id_estudiante = %s) AND r.estado = 'Agendada'
+            ORDER BY r.fecha ASC
+        """, (id_usuario, id_usuario))
     finally:
         close_db(conn)
 
@@ -76,7 +92,7 @@ def cancelar(id_reunion):
             return redirect(url_for("reuniones.mis_reuniones"))
 
         cancelar_reunion(conn, id_reunion)
-        flash("Reunion cancelada. Los tokens seran reembolsados automaticamente.", "success")
+        flash("Reunion cancelada. Los tokens seran reembolsados en 1 dia habil.", "success")
     finally:
         close_db(conn)
 
@@ -99,8 +115,9 @@ def finalizar(id_reunion):
             flash("Solo se pueden finalizar reuniones en estado Agendada", "error")
             return redirect(url_for("reuniones.mis_reuniones"))
 
-        if session.get("rol", "").lower() != "tutor":
-            flash("Solo el tutor puede finalizar una reunion", "error")
+        # Verificación estricta: Solo quien sea el tutor DE ESTA REUNIÓN puede finalizarla
+        if session["id_usuario"] != reunion["id_tutor"]:
+            flash("Solo el tutor de esta sesión puede finalizar la reunión", "error")
             return redirect(url_for("reuniones.mis_reuniones"))
 
         finalizar_reunion(conn, id_reunion)
@@ -130,8 +147,9 @@ def resenar(id_reunion):
             flash("Solo se pueden resenar reuniones finalizadas", "error")
             return redirect(url_for("reuniones.mis_reuniones"))
 
+        # Verificación estricta: Solo quien fue estudiante EN ESTA REUNIÓN puede reseñar
         if session["id_usuario"] != reunion["id_estudiante"]:
-            flash("Solo el estudiante puede dejar una resena", "error")
+            flash("Solo el estudiante de esta sesión puede dejar una resena", "error")
             return redirect(url_for("reuniones.mis_reuniones"))
 
         if not calificacion or not (1 <= calificacion <= 5):
@@ -157,6 +175,7 @@ def resenar(id_reunion):
 
     return redirect(url_for("reuniones.mis_reuniones"))
 
+
 @reuniones_bp.route("/agendar/<int:id_servicio>", methods=["GET", "POST"])
 def agendar(id_servicio):
     if not _login_required():
@@ -180,6 +199,15 @@ def agendar(id_servicio):
             tema = request.form.get("tema") or None
 
             try:
+                fecha_seleccionada = datetime.strptime(fecha, "%Y-%m-%d").date()
+                if fecha_seleccionada < date.today():
+                    flash("No puedes agendar una tutoría para una fecha pasada.", "error")
+                    return render_template("reuniones/agendar.html", servicio=servicio, hoy=date.today())
+            except ValueError:
+                flash("Formato de fecha inválido.", "error")
+                return render_template("reuniones/agendar.html", servicio=servicio, hoy=date.today())
+
+            try:
                 agendar_reunion(
                     conn,
                     id_estudiante=session["id_usuario"],
@@ -201,4 +229,4 @@ def agendar(id_servicio):
     finally:
         close_db(conn)
 
-    return render_template("reuniones/agendar.html", servicio=servicio)
+    return render_template("reuniones/agendar.html", servicio=servicio, hoy=date.today())

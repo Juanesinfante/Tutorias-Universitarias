@@ -110,9 +110,9 @@
             <div class="col-md-12">
                 <label class="form-label text-muted small fw-bold text-uppercase ms-2">Fecha de la sesión</label>
                 <div class="custom-input-group d-flex align-items-center px-3 py-2">
-                    <i class="fa-solid fa-calendar-days text-warning fs-5 me-3"></i>
-                    <input type="date" name="fecha" class="form-control border-0 bg-transparent py-2 shadow-none" required>
-                </div>
+    <i class="fa-solid fa-calendar-days text-warning fs-5 me-3"></i>
+    <input type="date" name="fecha" class="form-control border-0 bg-transparent py-2 shadow-none" min="{{ hoy }}" required>
+</div>
             </div>
 
             <!-- Hora inicio -->

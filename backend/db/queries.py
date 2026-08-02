@@ -322,12 +322,15 @@ def obtener_reunion_por_id(conn, id_reunion):
 
 
 def cancelar_reunion(conn, id_reunion):
-    """Cambia estado a Cancelada. El trigger Trg_reserva_cancelada maneja reembolsos."""
-    execute(conn,
-        "UPDATE reunion SET estado = 'Cancelada' WHERE id_reunion = %s",
-        (id_reunion,))
+    cursor = conn.cursor()
+    # TIENE QUE SER UN UPDATE, NO UN DELETE
+    cursor.execute("""
+        UPDATE reunion 
+        SET estado = 'Cancelada' 
+        WHERE id_reunion = %s
+    """, (id_reunion,))
     conn.commit()
-
+    cursor.close()
 
 def finalizar_reunion(conn, id_reunion):
     """Cambia estado a Finalizada."""
