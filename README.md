@@ -1,188 +1,83 @@
-# U-Linker — Plataforma de Tutorias Universitarias P2P
+# U-Linker: peer-to-peer university tutoring
 
-> *"Sistema descentralizado de tutorias basado en una economia interna de tokens"*
+A web platform where university students teach each other and pay with an internal token currency. Students book tutoring sessions, tutors earn tokens, and the database enforces every rule: who may tutor a subject, who can afford a session, who is banned and when a cancelled session is refunded.
 
-Proyecto final — Bases de Datos, Universidad Nacional de Colombia.
+Final project for the Databases course at Universidad Nacional de Colombia, built by a team of six.
 
-**Equipo:** Juan Esteban Infante, Emilio Esteban Molina, Juan Sebastian Basabe, Deisy Viviana Lara, Juan Daniel Egoavil, Camilo Andres Pineros.
+**My part:** the database logic layer. I wrote the triggers, the stored procedures and functions they rely on, and the analytical views, and organised the SQL into separate scripts.
 
----
+## Tech
 
-## Stack
+| Layer | Technology |
+|---|---|
+| Database | MySQL 8 |
+| Backend | Python 3, Flask, Flask-Login, mysql-connector-python (raw SQL, no ORM) |
+| Frontend | Jinja2 templates, Bootstrap 5 |
 
-| Capa | Tecnologia |
-|------|-----------|
-| Base de datos | MySQL 8.0+ |
-| Backend | Python 3 + Flask |
-| Frontend | Bootstrap 5 + Jinja2 |
-| Conector | mysql-connector-python |
+## Data model
 
----
+Ten tables. `usuario` is the parent of `estudiante` and `tutor`; `materia` has a self-reference for prerequisites; `movimiento_token` is an append-only audit log of every token movement.
 
-## Estado de Entregas
+| Table | Purpose |
+|---|---|
+| `usuario`, `estudiante`, `tutor` | Accounts, with role-specific data in 1:1 subtables |
+| `materia`, `materia_aprobada_tutor` | Subjects, and the subjects each tutor passed with a grade of at least 4.0 |
+| `servicio` | A tutoring offer priced in tokens |
+| `reunion` | A booked session |
+| `resena` | A 1–5 review of a tutor |
+| `baneos` | Sanctions with a date range |
+| `movimiento_token` | Audit log of token credits and debits |
 
-| Sesion | Entregable | Estado |
-|--------|-----------|--------|
-| **S1** | Disenio conceptual (reglas, ER, diccionario) | Entregado |
-| **S2** | Disenio logico/fisico (DDL, normalizacion) | Entregado |
-| **S3** | Implementacion BD (triggers, SPs, consultas, seed) | **Completado** |
-| **S4** | App web funcional (Flask + frontend) | Pendiente |
+## Business rules in the database
 
----
+**Triggers**
+- Reject a tutor for a subject they passed with a grade below 4.0.
+- Reject a service from a tutor who is not approved for that subject, or who is banned.
+- Reject a booking from a banned student or one without enough tokens.
+- Refund the tokens when a session is cancelled more than 24 hours in advance.
+- Recalculate a tutor's average rating after each review.
 
-## Estructura del Proyecto
+**Stored procedures and functions**
+- `pr_agendar_tutoria` validates the student, books the session, moves the tokens from student to tutor and writes both movements to the audit log.
+- `pr_asignar_datos_usuario` creates a user and student together and grants 15 starting tokens.
+- Reporting procedures for pending sessions, available tutors, a tutor ranking and subjects with prerequisites.
 
-```
-proyecto final bases de datos/
-├── README.md
-├── requirements.txt
-├── .env.example
-├── .gitignore
-├── docs/
-│   ├── sesion1/
-│   │   └── entregable_s1.md
-│   └── plan-trabajo.md
-├── database/
-│   ├── schema.sql          # DDL — 10 tablas con FK, CHECK, UNIQUE
-│   ├── procedures.sql      # 2 funciones, 2 SPs, 2 triggers
-│   ├── consultas.sql       # Bateria N1-N6: filtros, joins, agregacion, subconsultas, ventanas, vistas
-│   └── seed.sql            # 123 usuarios, 15 materias, 20 tutores, 30 servicios, 1050 reuniones, 80 resenas, 15 baneos
-├── backend/
-│   ├── app.py
-│   ├── config.py
-│   ├── db/
-│   │   ├── connection.py
-│   │   └── queries.py
-│   ├── routes/
-│   │   ├── auth.py
-│   │   ├── usuario.py
-│   │   ├── tutor.py
-│   │   ├── servicios.py
-│   │   ├── reuniones.py
-│   │   └── admin.py
-│   └── services/
-│       ├── tokens.py
-│       └── validaciones.py
-└── frontend/
-    ├── templates/
-    │   ├── base.html
-    │   ├── auth/
-    │   ├── usuario/
-    │   ├── tutor/
-    │   ├── servicios/
-    │   ├── reuniones/
-    │   └── admin/
-    └── static/
-        ├── css/
-        └── js/
+**Analytical queries and views** cover joins, aggregation, correlated subqueries, CTEs and window functions (`DENSE_RANK`, `SUM OVER`), with views for student summaries, tutor performance, a general dashboard and the most requested subjects.
+
+## Booking flow
+
+```text
+Student picks a service
+└── pr_agendar_tutoria
+    ├── fn_es_usuario_baneado          → reject if banned
+    ├── fn_verificar_saldo_estudiante  → reject if not enough tokens
+    ├── INSERT reunion ('Agendada')
+    ├── student balance −price, tutor balance +price
+    └── two rows in movimiento_token
+After the session  → review → Trg_actualizar_calificacion_tutor
+Cancelled > 24 h   → Trg_reserva_cancelada refunds the tokens
 ```
 
----
-
-## Modelo de Datos (10 tablas)
-
-| # | Tabla | Tipo | Descripcion |
-|---|-------|------|-------------|
-| 1 | `usuario` | Maestra | Datos base: nombre, email, area, rol, saldo_tokens |
-| 2 | `estudiante` | Subclase 1:1 | FK a usuario, semestre |
-| 3 | `tutor` | Subclase 1:1 | FK a usuario, descripcion, calif_promedio |
-| 4 | `materia` | Maestra | Auto-relacion: id_prerequisito |
-| 5 | `materia_aprobada_tutor` | M:N | Tutores que aprobaron materias con nota >= 4.0 |
-| 6 | `servicio` | Transaccional | Oferta de tutoria con precio en tokens |
-| 7 | `reunion` | Transaccional | Cita agendada (1050 registros de seed) |
-| 8 | `resena` | Transaccional | Evaluacion de tutor (calificacion 1-5) |
-| 9 | `baneos` | Transaccional | Sanciones con rango de fechas |
-| 10 | `movimiento_token` | Auditoria | Registro inmutable de transacciones |
-
-### Diferencias clave vs disenio inicial
-
-- `usuario.saldo_tokens` desnormalizado para performance (se actualiza en cada transaccion)
-- `movimiento_token` simplificado: solo `id_usuario`, `cantidad` (+ o -), `fecha`
-- Nueva tabla `resena`: evaluacion independiente de reunion, con UNIQUE(estudiante, tutor, materia)
-- Sin FK `id_reunion` en `movimiento_token` — la auditoria es generica
-
----
-
-## Logica en Base de Datos (Entrega 3)
-
-### Funciones (2)
-
-| Funcion | Parametros | Retorna | Proposito |
-|---------|-----------|---------|-----------|
-| `fn_verificar_saldo_estudiante` | id_estudiante, id_servicio | BOOLEAN | ¿Tiene tokens suficientes? |
-| `fn_es_usuario_baneado` | id_usuario, fecha | BOOLEAN | ¿Tiene baneo activo en esa fecha? |
-
-### Procedimientos (2)
-
-| SP | Proposito |
-|----|-----------|
-| `pr_agendar_tutoria` | Valida baneo + saldo, inserta reunion, transfiere tokens, registra movimientos |
-| `pr_asignar_datos_usuario` | Crea usuario + estudiante en transaccion, otorga 15 tokens iniciales |
-
-### Triggers (2)
-
-| Trigger | Evento | Proposito |
-|---------|--------|-----------|
-| `Trg_actualizar_calificacion_tutor` | AFTER INSERT ON resena | Recalcula calif_promedio del tutor |
-| `Trg_reserva_cancelada` | AFTER UPDATE ON reunion | Si se cancela con >24h, reembolsa tokens |
-
----
-
-## Consultas Analiticas
-
-| Nivel | Tipo | Cantidad |
-|-------|------|----------|
-| N1 | Seleccion y filtrado | 3 consultas |
-| N2 | Joins multiples | 3 consultas |
-| N3 | Agregacion y agrupacion | 3 consultas |
-| N4 | Subconsultas (CTE, correlacionada, EXISTS) | 3 consultas |
-| N5 | Funciones de ventana (DENSE_RANK, SUM OVER) | 2 consultas |
-| N6 | Vistas | 2 vistas (`vw_resumen_estudiante`, `vw_desempeno_tutores`) |
-
----
-
-## Division del Equipo (6 personas — 2-2-2)
-
-| Area | Personas | Responsabilidades |
-|------|----------|-------------------|
-| **Base de Datos** | P1 + P2 | DDL, triggers, SPs, seed, consultas, vistas **(completado S3)** |
-| **Backend** | P3 + P4 | Flask, rutas, queries, servicios, integracion |
-| **Frontend** | P5 + P6 | Templates Bootstrap, UX, formularios, dashboards |
-
----
-
-## Instalacion
+## Run it locally
 
 ```bash
-# 1. Base de datos
+# 1. Database (MySQL 8)
 mysql -u root -p < database/schema.sql
-mysql -u root -p < database/seed.sql
+mysql -u root -p < database/seed.sql        # or seed_inflada.sql for a large dataset
+mysql -u root -p < database/funciones.sql
 mysql -u root -p < database/procedures.sql
+mysql -u root -p < database/triggers.sql
+mysql -u root -p < database/Views.sql
 
 # 2. Backend
 python -m venv venv
-venv\Scripts\activate
+venv\Scripts\activate          # Windows; use source venv/bin/activate on Linux or macOS
 pip install -r requirements.txt
-cp .env.example .env
-python backend/app.py
+cp .env.example .env           # then fill in your MySQL credentials
+python -m backend.app        # run from the repository root
 ```
 
----
+## What I would improve next
 
-## Flujo principal del sistema
-
-```
-1. Registro (pr_asignar_datos_usuario) → 15 tokens iniciales
-2. Estudiante busca servicios → elige uno
-3. pr_agendar_tutoria:
-   ├── fn_es_usuario_baneado() → rechaza si tiene baneo
-   ├── fn_verificar_saldo_estudiante() → rechaza si saldo insuficiente
-   ├── INSERT reunion ('Agendada')
-   ├── UPDATE usuario: saldo_tokens -= precio
-   ├── UPDATE tutor: saldo_tokens += precio
-   └── INSERT movimiento_token x2
-4. Al finalizar reunion:
-   └── Estudiante deja resena → Trg_actualizar_calificacion_tutor recalcula promedio
-5. Si cancela con >24h:
-   └── Trg_reserva_cancelada → reembolso automatico
-```
+- Wrap `pr_agendar_tutoria` in an explicit transaction with row locking, so a failure halfway can never leave tokens half-transferred.
+- Replace the denormalised `saldo_tokens` balance with a value derived from `movimiento_token`, or add a check that keeps both in sync.
