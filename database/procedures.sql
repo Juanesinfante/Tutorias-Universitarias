@@ -1,4 +1,4 @@
-pgit log -1 --pretty=fullKLUSE u_linker;
+USE u_linker;
 
 -- -------------------------------------------------------------------
 -- PROCEDIMIENTOS ALMACENADOS
